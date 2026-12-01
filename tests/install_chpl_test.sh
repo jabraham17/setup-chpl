@@ -11,7 +11,7 @@ mkdir -p "$test_brew_prefix/bin"
 cleanup() {
   rm -f "$test_file" "$test_dir/chpl-env" "$test_dir/github-env" \
     "$test_dir/github-path" "$test_dir/github-output" "$test_dir/brew.log" \
-    "$test_dir/inherited-env" \
+    "$test_dir/inherited-env" "$test_dir/arch-error" \
     "$test_brew_prefix/bin/chpl" "$test_brew_prefix/bin/chpldoc" \
     "$test_brew_prefix/bin/chplcheck" "$test_brew_prefix/bin/mason"
   rmdir "$test_brew_prefix/bin" "$test_brew_prefix" "$test_dir"
@@ -135,6 +135,83 @@ test_invalid_retry_configuration() (
   [ ! -s "$test_file" ]
 )
 
+test_os_detection() (
+  local config id version expected output
+  for config in \
+    ubuntu:22.04:ubuntu22 ubuntu:24.04:ubuntu24 ubuntu:26.04:ubuntu26 ubuntu:28.04:ubuntu28 \
+    rocky:10.1:el10 almalinux:11.2:el11 rhel:12:el12; do
+    IFS=: read -r id version expected <<< "$config"
+    [ "$(os_suffix_from_release "$id" "$version")" = "$expected" ]
+  done
+
+  for version in "" 26beta 26. 26.x; do
+    if output=$(os_suffix_from_release ubuntu "$version" 2> "$test_file"); then
+      echo "Expected invalid OS version to fail: $version" >&2
+      exit 1
+    fi
+    [ -z "$output" ]
+    grep -q "Error: invalid OS version: ubuntu-$version" "$test_file"
+  done
+
+  if output=$(os_suffix_from_release unsupported 1 2> "$test_file"); then
+    echo "Expected unknown OS to fail" >&2
+    exit 1
+  fi
+  [ -z "$output" ]
+  [ "$(cat "$test_file")" = "Error: unknown OS: unsupported-1" ]
+
+  determine_os() { os_suffix_from_release rhel invalid; }
+  validate_args() { echo "unexpected validation" >&2; return 1; }
+  if output=$(install_chpl latest none llvm 2> "$test_file"); then
+    echo "Expected installation to reject invalid OS version" >&2
+    exit 1
+  fi
+  [ -z "$output" ]
+  [ "$(cat "$test_file")" = "Error: invalid OS version: rhel-invalid" ]
+)
+
+test_errors_on_stderr() (
+  local config version comm backend message output suffix
+  get_chapel_versions() { printf '2.0.0\n2.4.0\n2.8.0\n'; }
+  for config in \
+    'nightly|none|llvm|nightly builds not yet implemented' \
+    '9.0.0|none|llvm|does not exist' \
+    '2.0.0|none|llvm|less than minimum supported version' \
+    '2.8.0|gasnet-smp|llvm|gasnet-smp not yet supported' \
+    '2.8.0|invalid|llvm|unsupported Chapel communication layer' \
+    '2.8.0|none|gnu|gnu backend not yet supported' \
+    '2.8.0|none|invalid|unsupported Chapel backend compiler' \
+    '2.4.0|none|clang|only llvm backend is supported' \
+    '2.4.0|gasnet-udp|llvm|only none communication layer is supported'; do
+    IFS='|' read -r version comm backend message <<< "$config"
+    if output=$(validate_args "$version" "$comm" "$backend" 2> "$test_file"); then
+      echo "Expected invalid configuration to fail: $config" >&2
+      exit 1
+    fi
+    [ -z "$output" ]
+    grep -Fq "$message" "$test_file"
+  done
+
+  for config in determine_pkg_suffix determine_arch_suffix package_install; do
+    if output=$("$config" invalid unused 2> "$test_file"); then
+      echo "Expected $config to reject an invalid OS suffix" >&2
+      exit 1
+    fi
+    [ -z "$output" ]
+    grep -Fq "Error: unknown OS suffix: invalid" "$test_file"
+  done
+
+  uname() { echo mips64; }
+  for suffix in ubuntu26 el11; do
+    if output=$(determine_arch_suffix "$suffix" 2> "$test_file"); then
+      echo "Expected $suffix to reject an unsupported architecture" >&2
+      exit 1
+    fi
+    [ -z "$output" ]
+    grep -Fq "Error: unsupported architecture: mips64" "$test_file"
+  done
+)
+
 test_version_lookup() (
   printf '0\n' > "$test_file"
   sleep() { :; }
@@ -234,6 +311,15 @@ test_install() (
     exit 1
   fi
   [ "$(cat "$test_file")" = $'package:git\nvalidate\npackage:curl\ndownload\ndownload' ]
+
+  determine_arch_suffix() { echo "Error: unsupported architecture" >&2; return 1; }
+  : > "$test_file"
+  if (install_chpl latest none clang) 2> "$test_dir/arch-error"; then
+    echo "Expected architecture detection failure" >&2
+    exit 1
+  fi
+  [ "$(cat "$test_file")" = $'package:git\nvalidate\npackage:curl' ]
+  [ "$(cat "$test_dir/arch-error")" = "Error: unsupported architecture" ]
 )
 
 test_macos_install() (
@@ -397,6 +483,8 @@ test_retry_success
 test_retry_failure
 test_retry_configuration
 test_invalid_retry_configuration
+test_os_detection
+test_errors_on_stderr
 test_version_lookup
 test_package_install
 test_install

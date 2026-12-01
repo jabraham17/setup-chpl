@@ -79,7 +79,7 @@ validate_args() {
       export CHPL_REAL_VERSION=$(echo "$all_versions" | tail -1)
       ;;
     nightly)
-      echo "Error: nightly builds not yet implemented"
+      echo "Error: nightly builds not yet implemented" >&2
       exit 1
       ;;
     *)
@@ -89,13 +89,13 @@ validate_args() {
 
   # Validate version exists on chapel-lang
   if ! echo "$all_versions" | grep -qx "$CHPL_REAL_VERSION"; then
-    echo "Error: Chapel version $CHPL_REAL_VERSION does not exist on chapel-lang"
+    echo "Error: Chapel version $CHPL_REAL_VERSION does not exist on chapel-lang" >&2
     exit 1
   fi
 
   # Check minimum version
   if ! version_ge "$CHPL_REAL_VERSION" "2.1.0"; then
-    echo "Error: Chapel version $CHPL_REAL_VERSION is less than minimum supported version 2.1.0"
+    echo "Error: Chapel version $CHPL_REAL_VERSION is less than minimum supported version 2.1.0" >&2
     exit 1
   fi
 
@@ -108,11 +108,11 @@ validate_args() {
     none|gasnet-udp)
       ;;
     gasnet-smp)
-      echo "Error: gasnet-smp not yet supported"
+      echo "Error: gasnet-smp not yet supported" >&2
       exit 1
       ;;
     *)
-      echo "Error: unsupported Chapel communication layer: $chpl_comm"
+      echo "Error: unsupported Chapel communication layer: $chpl_comm" >&2
       exit 1
       ;;
   esac
@@ -121,43 +121,55 @@ validate_args() {
     clang|llvm)
       ;;
     gnu)
-      echo "Error: gnu backend not yet supported"
+      echo "Error: gnu backend not yet supported" >&2
       exit 1
       ;;
     *)
-      echo "Error: unsupported Chapel backend compiler: $chpl_backend"
+      echo "Error: unsupported Chapel backend compiler: $chpl_backend" >&2
       exit 1
       ;;
   esac
 
   if [ $CHPL_USE_OLD_PACKAGES -eq 1 ] && [ "$chpl_backend" != "llvm" ]; then
-    echo "Error: only llvm backend is supported for Chapel version $chpl_version"
+    echo "Error: only llvm backend is supported for Chapel version $chpl_version" >&2
     exit 1
   fi
   if [ $CHPL_USE_OLD_PACKAGES -eq 1 ] && [ "$chpl_comm" != "none" ]; then
-    echo "Error: only none communication layer is supported for Chapel version $chpl_version"
+    echo "Error: only none communication layer is supported for Chapel version $chpl_version" >&2
     exit 1
   fi
 
 }
 
 
+os_suffix_from_release() {
+  local id=$1 version=$2
+  case "$id" in
+    fedora) echo "fc${version}" ;;
+    debian) echo "debian${version}" ;;
+    ubuntu|rocky|almalinux|rhel)
+      if [[ ! $version =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+        echo "Error: invalid OS version: $id-$version" >&2
+        return 1
+      fi
+      case "$id" in
+        ubuntu) echo "ubuntu${version%%.*}" ;;
+        *) echo "el${version%%.*}" ;;
+      esac
+      ;;
+    *) echo "Error: unknown OS: $id-$version" >&2; return 1 ;;
+  esac
+}
+
 determine_os() {
   if [[ "$OSTYPE" == "darwin"* ]]; then
     echo "darwin"
   elif [ -f /etc/os-release ]; then
     . /etc/os-release
-    case "$ID-$VERSION_ID" in
-      "fedora-"*) echo "fc${VERSION_ID}" ;;
-      "debian-"*) echo "debian${VERSION_ID}" ;;
-      "ubuntu-24."*) echo "ubuntu24" ;;
-      "ubuntu-22."*) echo "ubuntu22" ;;
-      "rocky-10"*|"almalinux-10"*|"rhel-10"*) echo "el10" ;;
-      *) echo "Error: unknown OS: $ID-$VERSION_ID"; exit 1 ;;
-    esac
+    os_suffix_from_release "${ID-}" "${VERSION_ID-}"
   else
-    echo "Error: unable to determine OS type"
-    exit 1
+    echo "Error: unable to determine OS type" >&2
+    return 1
   fi
 }
 
@@ -166,29 +178,30 @@ determine_pkg_suffix() {
   case "$os_suffix" in
     fc*|el*) echo "rpm" ;;
     debian*|ubuntu*) echo "deb" ;;
-    *) echo "Error: unknown OS suffix: $os_suffix"; exit 1 ;;
+    *) echo "Error: unknown OS suffix: $os_suffix" >&2; exit 1 ;;
   esac
 }
 normalized_arch() {
   case "$(uname -m)" in
     x86_64|amd64) echo "x86_64" ;;
     aarch64|arm64) echo "aarch64" ;;
-    *) echo "Error: unsupported architecture: $(uname -m)"; exit 1 ;;
+    *) echo "Error: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
   esac
 }
 determine_arch_suffix() {
-  local os_suffix=$1
+  local os_suffix=$1 arch
 
   case "$os_suffix" in
-    fc*|el*) echo $(normalized_arch) ;;
+    fc*|el*) normalized_arch ;;
     debian*|ubuntu*)
-      case "$(normalized_arch)" in
+      arch=$(normalized_arch) || return 1
+      case "$arch" in
         x86_64) echo "amd64" ;;
         aarch64) echo "arm64" ;;
-        *) echo "Error: unsupported architecture: $(uname -m)"; exit 1 ;;
+        *) echo "Error: unsupported architecture: $(uname -m)" >&2; exit 1 ;;
       esac
       ;;
-    *) echo "Error: unknown OS suffix: $os_suffix"; exit 1 ;;
+    *) echo "Error: unknown OS suffix: $os_suffix" >&2; exit 1 ;;
   esac
 }
 package_install() {
@@ -205,7 +218,7 @@ package_install() {
     darwin)
       retry brew install "$pkg_file" || exit 1
       ;;
-    *) echo "Error: unknown OS suffix: $os_suffix"; exit 1 ;;
+    *) echo "Error: unknown OS suffix: $os_suffix" >&2; exit 1 ;;
   esac
 }
 
@@ -216,7 +229,7 @@ install_chpl() {
 
   get_retry_count >/dev/null || return 1
 
-  OS_SUFFIX=$(determine_os)
+  OS_SUFFIX=$(determine_os) || return 1
 
   if [ "$OS_SUFFIX" = "darwin" ]; then
     if [ "$chpl_version" != "latest" ]; then
@@ -264,8 +277,9 @@ install_chpl() {
 
     package_install "$OS_SUFFIX" curl
 
-    local pkg_suffix=$(determine_pkg_suffix "$OS_SUFFIX")
-    local arch_suffix=$(determine_arch_suffix "$OS_SUFFIX")
+    local pkg_suffix arch_suffix
+    pkg_suffix=$(determine_pkg_suffix "$OS_SUFFIX") || return 1
+    arch_suffix=$(determine_arch_suffix "$OS_SUFFIX") || return 1
     local package_name=chapel-$CHPL_REAL_VERSION-1.$OS_SUFFIX.$arch_suffix.$pkg_suffix
     if ! retry curl --fail --location --connect-timeout 30 --max-time 300 \
       "https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name" \

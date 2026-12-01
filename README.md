@@ -9,6 +9,7 @@ A GitHub Action to install the Chapel programming language for all your CI needs
   uses: jabraham17/setup-chpl@v1
   with:
     version: latest
+    retries: 4
 ```
 
 ### Example for Chapel version portabilty tests
@@ -48,4 +49,4 @@ job:
 | `version` | The Chapel version to install. Use `latest` for the most recent stable release. Supports all Chapel versions since `2.1.0`, but not all configurations are supported. | `latest`   |
 | `comm`    | The communication layer to use. Options are `none` and `gasnet-udp`. | `none`     |
 | `backend` | The backend compiler to use. Options are `llvm` and `clang`. | `llvm`     |
-
+| `retries` | Number of retries after the first attempt, from `0` to `10`; `0` disables retries. Applies to version lookups, package downloads, and package manager operations. The delay starts at 5 seconds and doubles after each retry. | `2` |

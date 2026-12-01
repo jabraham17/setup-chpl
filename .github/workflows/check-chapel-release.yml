@@ -1,0 +1,77 @@
+name: Check for new Chapel release
+
+on:
+  schedule:
+    - cron: "0 12 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  check-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get latest Chapel release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh api repos/chapel-lang/chapel/releases/latest --jq .tag_name)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected release tag: '$version'"
+            exit 1
+          fi
+          echo "Latest Chapel release: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Update CI versions and portability matrix
+        id: update
+        env:
+          VERSION: ${{ steps.latest.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/update_chapel_release.py
+
+      - name: Open pull request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ github.token }}
+          branch: bot/chapel-${{ steps.latest.outputs.version }}
+          delete-branch: true
+          commit-message: Add Chapel ${{ steps.latest.outputs.version }} to CI
+          title: Add Chapel ${{ steps.latest.outputs.version }} to CI
+          body: |
+            Chapel [${{ steps.latest.outputs.version }}](https://github.com/chapel-lang/chapel/releases/tag/${{ steps.latest.outputs.version }}) has been released.
+
+            This PR adds it to the `versions` list in `CI.yml`. Matrix generation applies the configured minimum version for each OS.
+
+            It also updates `container_versions` for `test-portability` based on this release's packages.
+
+            _Opened automatically by the `check-chapel-release` workflow._
+
+      - name: Report script failure
+        if: failure() && (steps.latest.outcome == 'failure' || steps.update.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LATEST_OUTCOME: ${{ steps.latest.outcome }}
+        run: |
+          title="Chapel release check script failed"
+          if [[ "$LATEST_OUTCOME" == "failure" ]]; then
+            step="Get latest Chapel release"
+          else
+            step="Update CI versions and portability matrix"
+          fi
+          printf -v body 'The **%s** step failed.\n\n[View the workflow run](%s/%s/actions/runs/%s/attempts/%s) for details.' \
+            "$step" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          existing=$(gh issue list --state open --search "in:title \"$title\"" \
+            --json number,title --jq '.[] | select(.title == "Chapel release check script failed") | .number' --limit 100)
+          if [[ -n "$existing" ]]; then
+            gh issue comment "${existing%%$'\n'*}" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

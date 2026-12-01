@@ -6,9 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   issues: write
-  pull-requests: write
 
 jobs:
   check-release:
@@ -39,7 +38,7 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ github.token }}
+          token: ${{ secrets.BOT_TOKEN }}
           branch: bot/chapel-${{ steps.latest.outputs.version }}
           delete-branch: true
           commit-message: Add Chapel ${{ steps.latest.outputs.version }} to CI

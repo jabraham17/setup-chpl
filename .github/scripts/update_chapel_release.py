@@ -7,7 +7,7 @@ from pathlib import Path
 
 VERSIONS = re.compile(r"(?m)^[ \t]*versions = (\[[^\n]*\])$")
 CONTAINER_VERSIONS = re.compile(r"(?ms)^([ \t]*)container_versions = (\{.*?^[ \t]*\})$")
-DISTROS = {"fc": "fedora", "debian": "debian", "el": "rockylinux/rockylinux"}
+DISTROS = {"fc": "fedora", "debian": "debian", "el": "almalinux"}
 ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
 
 

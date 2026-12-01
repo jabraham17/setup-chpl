@@ -13,10 +13,12 @@ mkdir -p "$test_brew_prefix/bin"
 cleanup() {
   rm -f "$test_file" "$test_dir/chpl env" "$test_dir/github env" \
     "$test_dir/github-path" "$test_dir/github output" "$test_dir/brew.log" \
-    "$test_dir/inherited-env" "$test_dir/arch-error" \
+    "$test_dir/inherited-env" "$test_dir/arch-error" "$test_dir/output-error" \
+    "$test_dir/output-bin/chpl" "$test_dir/output-bin/chpldoc" \
+    "$test_dir/output-bin/chplcheck" "$test_dir/output-bin/mason" \
     "$test_brew_prefix/bin/chpl" "$test_brew_prefix/bin/chpldoc" \
     "$test_brew_prefix/bin/chplcheck" "$test_brew_prefix/bin/mason"
-  rmdir "$test_brew_prefix/bin" "$test_brew_prefix" "$test_dir"
+  rmdir "$test_dir/output-bin" "$test_brew_prefix/bin" "$test_brew_prefix" "$test_dir"
 }
 trap cleanup EXIT
 
@@ -349,6 +351,34 @@ test_install() (
   [ "$(cat "$test_dir/arch-error")" = "environment failure" ]
 )
 
+test_github_output_path_lookup() (
+  local fake_bin="$test_dir/output-bin"
+  mkdir -p "$fake_bin"
+  cat > "$fake_bin/chpl" <<'EOF'
+#!/bin/sh
+printf '/fake/chapel/home\n'
+EOF
+  chmod +x "$fake_bin/chpl"
+  for tool in chpldoc chplcheck mason; do
+    ln -s chpl "$fake_bin/$tool"
+  done
+
+  : > "$test_file"
+  GITHUB_OUTPUT="$test_file" PATH="$fake_bin" set_github_output latest none llvm
+  [ "$(cat "$test_file")" = "$(printf 'chpl=%s/chpl\nchpldoc=%s/chpldoc\nchplcheck=%s/chplcheck\nmason=%s/mason\nchpl_home=/fake/chapel/home' \
+    "$fake_bin" "$fake_bin" "$fake_bin" "$fake_bin")" ]
+
+  rm "$fake_bin/chplcheck"
+  : > "$test_file"
+  if GITHUB_OUTPUT="$test_file" PATH="$fake_bin" \
+    set_github_output latest none llvm 2> "$test_dir/output-error"; then
+    echo "Expected missing Chapel tool to fail" >&2
+    exit 1
+  fi
+  grep -q "Error: chplcheck not found on PATH" "$test_dir/output-error"
+  [ ! -s "$test_file" ]
+)
+
 test_macos_install() (
   local original_path=$PATH config comm backend expected_env expected_output
   local brew_available=1 git_available=1 brew_status=0 prefix_status=0
@@ -516,5 +546,6 @@ test_errors_on_stderr
 test_version_lookup
 test_package_install
 test_install
+test_github_output_path_lookup
 test_macos_install
 echo "Installer tests passed"

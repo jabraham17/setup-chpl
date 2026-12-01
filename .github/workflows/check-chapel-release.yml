@@ -2,11 +2,12 @@ name: Check for new Chapel release
 
 on:
   schedule:
-    - cron: "0 12 * * *"
+    - cron: "0 12 * * 2"
   workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write
   pull-requests: write
 
 jobs:
@@ -48,6 +49,29 @@ jobs:
 
             This PR adds it to the `versions` list in `CI.yml`. Matrix generation applies the configured minimum version for each OS.
 
-            It also updates `container_versions` for `test-portability` based on this release's packages: containers without packages get a maximum Chapel version, and newly packaged Fedora, Debian, and Rocky Linux versions are added.
+            It also updates `container_versions` for `test-portability` based on this release's packages.
 
             _Opened automatically by the `check-chapel-release` workflow._
+
+      - name: Report script failure
+        if: failure() && (steps.latest.outcome == 'failure' || steps.update.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LATEST_OUTCOME: ${{ steps.latest.outcome }}
+        run: |
+          title="Chapel release check script failed"
+          if [[ "$LATEST_OUTCOME" == "failure" ]]; then
+            step="Get latest Chapel release"
+          else
+            step="Update CI versions and portability matrix"
+          fi
+          printf -v body 'The **%s** step failed.\n\n[View the workflow run](%s/%s/actions/runs/%s/attempts/%s) for details.' \
+            "$step" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          existing=$(gh issue list --state open --search "in:title \"$title\"" \
+            --json number,title --jq '.[] | select(.title == "Chapel release check script failed") | .number' --limit 100)
+          if [[ -n "$existing" ]]; then
+            gh issue comment "${existing%%$'\n'*}" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

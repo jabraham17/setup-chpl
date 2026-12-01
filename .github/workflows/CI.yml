@@ -71,6 +71,7 @@ jobs:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
+          retries: 4
       - name: Verify Installation
         env:
           EXPECTED_COMM: ${{ matrix.comm }}
@@ -110,7 +111,7 @@ jobs:
               "fedora:42": ("2.5.0", "2.8.0"),
               "fedora:43": ("2.7.0", None),
               "fedora:44": ("2.9.0", None),
-              "rockylinux/rockylinux:10": ("2.5.0", None),
+              "almalinux:10": ("2.5.0", None),
           }
           parse = lambda v: tuple(map(int, v.split(".")))
           latest = max(versions, key=parse)
@@ -152,6 +153,7 @@ jobs:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
+          retries: 4
       - name: Verify Installation
         env:
           EXPECTED_COMM: ${{ matrix.comm }}
@@ -178,6 +180,7 @@ jobs:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
+          retries: 4
       - name: Verify Installation
         env:
           EXPECTED_COMM: ${{ matrix.comm }}

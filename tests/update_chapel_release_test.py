@@ -53,7 +53,7 @@ class UpdateChapelReleaseTest(unittest.TestCase):
         self.assertEqual(after["debian:13"], self.before["debian:13"])
         self.assertEqual(after["debian:14"], (self.version, None))
         self.assertEqual(after["fedora:45"], (self.version, None))
-        self.assertNotIn("rockylinux/rockylinux:11", after)
+        self.assertNotIn("almalinux:11", after)
         self.assertEqual(updater.update_ci(updated, self.version, assets), updated)
 
     def test_older_patch_release_only_updates_versions(self):

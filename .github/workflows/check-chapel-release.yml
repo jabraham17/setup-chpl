@@ -27,38 +27,12 @@ jobs:
           echo "Latest Chapel release: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Add release to CI versions
+      - name: Update CI versions and portability matrix
         id: update
         env:
           VERSION: ${{ steps.latest.outputs.version }}
-        shell: python
-        run: |
-          import json
-          import os
-          import re
-          from pathlib import Path
-
-          ci = Path(".github/workflows/CI.yml")
-          content = ci.read_text()
-          pattern = re.compile(r'(?m)^([ \t]*versions = )(\[[^\n]*\])$')
-          match = pattern.search(content)
-          if not match:
-              raise SystemExit(f"Could not find test-versions list in {ci}")
-
-          versions = json.loads(match.group(2))
-          version = os.environ["VERSION"]
-          if version in versions:
-              print(f"{version} is already tested in CI")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("changed=false\n")
-              raise SystemExit(0)
-
-          versions.append(version)
-          content = content[:match.start(2)] + json.dumps(versions) + content[match.end(2):]
-          ci.write_text(content)
-          print(f"Added {version} to the test-versions list in {ci}")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("changed=true\n")
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/update_chapel_release.py
 
       - name: Open pull request
         if: steps.update.outputs.changed == 'true'
@@ -72,6 +46,8 @@ jobs:
           body: |
             Chapel [${{ steps.latest.outputs.version }}](https://github.com/chapel-lang/chapel/releases/tag/${{ steps.latest.outputs.version }}) has been released.
 
-            This PR adds it to the `test-versions` version list in `CI.yml`. Matrix generation applies the configured minimum version for each OS.
+            This PR adds it to the `versions` list in `CI.yml`. Matrix generation applies the configured minimum version for each OS.
+
+            It also updates `container_versions` for `test-portability` based on this release's packages: containers without packages get a maximum Chapel version, and newly packaged Fedora, Debian, and Rocky Linux versions are added.
 
             _Opened automatically by the `check-chapel-release` workflow._

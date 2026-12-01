@@ -284,7 +284,7 @@ install_chpl() {
     local package_url="https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name"
     if ! retry curl --fail --location --connect-timeout 30 --max-time 300 \
       "$package_url" -o "$package_name"; then
-      echo "Error: failed to download Chapel package from $package_url" >&2
+      echo "Error: failed to download Chapel package from $package_url, it may not exist" >&2
       exit 1
     fi
     package_install "$OS_SUFFIX" "./$package_name"

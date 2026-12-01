@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run installer tests
         run: bash tests/install_chpl_test.sh
+      - name: Run release updater tests
+        run: python -m unittest discover -s tests -p '*_test.py'
 
   test-macos:
     runs-on: macos-latest
@@ -77,14 +79,64 @@ jobs:
           OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
           OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
         run: bash tests/verify_installation.sh
+
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.matrix.outputs.versions }}
+      portability: ${{ steps.matrix.outputs.portability }}
+    steps:
+      - id: matrix
+        shell: python
+        run: |
+          import json, os
+          versions = ["2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0"]
+          # minimum Chapel version supported on each OS
+          min_version = {
+              "ubuntu-24.04": "2.1.0",
+              "ubuntu-24.04-arm": "2.1.0",
+              "ubuntu-26.04": "2.9.0",
+              "ubuntu-26.04-arm": "2.9.0",
+          }
+          # Chapel versions tested in each portability container
+          portability_versions = ["latest", "2.6.0"]
+          # supported Chapel version range for each container; a max of None means still supported
+          container_versions = {
+              "debian:12": ("2.1.0", None),
+              "debian:13": ("2.6.0", None),
+              "fedora:41": ("2.3.0", "2.6.0"),
+              "fedora:42": ("2.5.0", "2.8.0"),
+              "fedora:43": ("2.7.0", None),
+              "fedora:44": ("2.9.0", None),
+              "rockylinux/rockylinux:10": ("2.5.0", None),
+          }
+          parse = lambda v: tuple(map(int, v.split(".")))
+          latest = max(versions, key=parse)
+          resolve = lambda v: parse(latest if v == "latest" else v)
+          versions_include = [
+              {"os": os_name, "version": v, "comm": "none", "backend": "llvm"}
+              for os_name, min_v in min_version.items()
+              for v in versions
+              if parse(v) >= parse(min_v)
+          ]
+          portability_include = [
+              {"os": os_name, "container": container, "version": v, "comm": comm, "backend": backend}
+              for os_name in ["ubuntu-24.04", "ubuntu-24.04-arm"]
+              for container, (min_v, max_v) in container_versions.items()
+              for v in portability_versions
+              if parse(min_v) <= resolve(v) and (max_v is None or resolve(v) <= parse(max_v))
+              for comm in ["none", "gasnet-udp"]
+              for backend in ["llvm", "clang"]
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"versions={json.dumps(versions_include)}\n")
+              f.write(f"portability={json.dumps(portability_include)}\n")
+ 
   test-portability:
+    needs: matrix
     strategy:
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        container: [fedora:42, debian:13, rockylinux/rockylinux:10]
-        version: [latest, 2.6.0]
-        comm: [none, gasnet-udp]
-        backend: [llvm, clang]
+        include: ${{ fromJSON(needs.matrix.outputs.portability) }}
     runs-on: ${{ matrix.os }}
     container:
       image: ${{ matrix.container }}
@@ -107,37 +159,11 @@ jobs:
           OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
           OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
         run: bash tests/verify_installation.sh
-  versions-matrix:
-    runs-on: ubuntu-latest
-    outputs:
-      include: ${{ steps.matrix.outputs.include }}
-    steps:
-      - id: matrix
-        shell: python
-        run: |
-          import json, os
-          versions = ["2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0"]
-          # minimum Chapel version supported on each OS
-          min_version = {
-              "ubuntu-24.04": "2.1.0",
-              "ubuntu-24.04-arm": "2.1.0",
-              "ubuntu-26.04": "2.9.0",
-              "ubuntu-26.04-arm": "2.9.0",
-          }
-          parse = lambda v: tuple(map(int, v.split(".")))
-          include = [
-              {"os": os_name, "version": v, "comm": "none", "backend": "llvm"}
-              for os_name, min_v in min_version.items()
-              for v in versions
-              if parse(v) >= parse(min_v)
-          ]
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"include={json.dumps(include)}\n")
-  test-versions:
-    needs: versions-matrix
+ test-versions:
+    needs: matrix
     strategy:
       matrix:
-        include: ${{ fromJSON(needs.versions-matrix.outputs.include) }}
+        include: ${{ fromJSON(needs.matrix.outputs.versions) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

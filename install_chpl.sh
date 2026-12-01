@@ -330,14 +330,34 @@ set_github_env() {
   cat "$CHPL_ENV_VARS" >> "$GITHUB_ENV"
 }
 set_github_output() {
-  local chpl_version=$1
-  local chpl_comm=$2
-  local chpl_backend=$3
+  local chpl_path chpldoc_path chplcheck_path mason_path chpl_home
+
+  if ! chpl_path=$(command -v chpl); then
+    echo "Error: chpl not found on PATH" >&2
+    return 1
+  fi
+  if ! chpldoc_path=$(command -v chpldoc); then
+    echo "Error: chpldoc not found on PATH" >&2
+    return 1
+  fi
+  if ! chplcheck_path=$(command -v chplcheck); then
+    echo "Error: chplcheck not found on PATH" >&2
+    return 1
+  fi
+  if ! mason_path=$(command -v mason); then
+    echo "Error: mason not found on PATH" >&2
+    return 1
+  fi
+  if ! chpl_home=$("$chpl_path" --print-chpl-home); then
+    echo "Error: failed to determine Chapel home" >&2
+    return 1
+  fi
+
   {
-    echo "chpl=$(which chpl)"
-    echo "chpldoc=$(which chpldoc)"
-    echo "chplcheck=$(which chplcheck)"
-    echo "mason=$(which mason)"
-    echo "chpl_home=$(chpl --print-chpl-home)"
+    echo "chpl=$chpl_path"
+    echo "chpldoc=$chpldoc_path"
+    echo "chplcheck=$chplcheck_path"
+    echo "mason=$mason_path"
+    echo "chpl_home=$chpl_home"
   } >> "$GITHUB_OUTPUT"
 }

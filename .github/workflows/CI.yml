@@ -131,7 +131,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"versions={json.dumps(versions_include)}\n")
               f.write(f"portability={json.dumps(portability_include)}\n")
- 
+
   test-portability:
     needs: matrix
     strategy:

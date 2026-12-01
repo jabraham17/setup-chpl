@@ -159,7 +159,7 @@ jobs:
           OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
           OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
         run: bash tests/verify_installation.sh
- test-versions:
+  test-versions:
     needs: matrix
     strategy:
       matrix:

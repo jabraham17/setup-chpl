@@ -281,10 +281,10 @@ install_chpl() {
     pkg_suffix=$(determine_pkg_suffix "$OS_SUFFIX") || return 1
     arch_suffix=$(determine_arch_suffix "$OS_SUFFIX") || return 1
     local package_name=chapel-$CHPL_REAL_VERSION-1.$OS_SUFFIX.$arch_suffix.$pkg_suffix
+    local package_url="https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name"
     if ! retry curl --fail --location --connect-timeout 30 --max-time 300 \
-      "https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name" \
-      -o "$package_name"; then
-      echo "Error: failed to download Chapel package" >&2
+      "$package_url" -o "$package_name"; then
+      echo "Error: failed to download Chapel package from $package_url" >&2
       exit 1
     fi
     package_install "$OS_SUFFIX" "./$package_name"

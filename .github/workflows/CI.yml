@@ -48,27 +48,7 @@ jobs:
           OUTPUT_CHPLCHECK: ${{ steps.chapel.outputs.chplcheck }}
           OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
           OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
-        run: |
-          test "$OUTPUT_CHPL" = "$(command -v chpl)"
-          test "$OUTPUT_CHPLDOC" = "$(command -v chpldoc)"
-          test "$OUTPUT_CHPLCHECK" = "$(command -v chplcheck)"
-          test "$OUTPUT_MASON" = "$(command -v mason)"
-          test "$OUTPUT_CHPL_HOME" = "$(chpl --print-chpl-home)"
-          test "$CHPL_TARGET_COMPILER" = "$EXPECTED_BACKEND"
-          chpl --version
-          chpldoc --version
-          chplcheck --list-rules > /dev/null
-          mason --version
-          printf 'writeln(numLocales);\n' > "$RUNNER_TEMP/locales.chpl"
-          chpl "$RUNNER_TEMP/locales.chpl" -o "$RUNNER_TEMP/locales"
-          if [ "$EXPECTED_COMM" = gasnet-udp ]; then
-            test "$CHPL_COMM" = gasnet
-            test "$CHPL_COMM_SUBSTRATE" = udp
-            test "$(chplrun-udp "$RUNNER_TEMP/locales" -nl 2)" = 2
-          else
-            test "$CHPL_COMM" = none
-            test "$("$RUNNER_TEMP/locales")" = 1
-          fi
+        run: bash tests/verify_installation.sh
 
   test-full:
     strategy:
@@ -81,17 +61,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Chapel
+        id: chapel
         uses: ./.
         with:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
       - name: Verify Installation
-        run: |
-          echo "Chapel version:"
-          chpl --version
-          chpl --print-chpl-settings
-          mason --version
+        env:
+          EXPECTED_COMM: ${{ matrix.comm }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          OUTPUT_CHPL: ${{ steps.chapel.outputs.chpl }}
+          OUTPUT_CHPLDOC: ${{ steps.chapel.outputs.chpldoc }}
+          OUTPUT_CHPLCHECK: ${{ steps.chapel.outputs.chplcheck }}
+          OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
+          OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
+        run: bash tests/verify_installation.sh
   test-portability:
     strategy:
       matrix:
@@ -106,17 +91,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Chapel
+        id: chapel
         uses: ./.
         with:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
       - name: Verify Installation
-        run: |
-          echo "Chapel version:"
-          chpl --version
-          chpl --print-chpl-settings
-          mason --version
+        env:
+          EXPECTED_COMM: ${{ matrix.comm }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          OUTPUT_CHPL: ${{ steps.chapel.outputs.chpl }}
+          OUTPUT_CHPLDOC: ${{ steps.chapel.outputs.chpldoc }}
+          OUTPUT_CHPLCHECK: ${{ steps.chapel.outputs.chplcheck }}
+          OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
+          OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
+        run: bash tests/verify_installation.sh
   versions-matrix:
     runs-on: ubuntu-latest
     outputs:
@@ -152,14 +142,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Chapel
+        id: chapel
         uses: ./.
         with:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}
           backend: ${{ matrix.backend }}
       - name: Verify Installation
-        run: |
-          echo "Chapel version:"
-          chpl --version
-          chpl --print-chpl-settings
-          mason --version
+        env:
+          EXPECTED_COMM: ${{ matrix.comm }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          OUTPUT_CHPL: ${{ steps.chapel.outputs.chpl }}
+          OUTPUT_CHPLDOC: ${{ steps.chapel.outputs.chpldoc }}
+          OUTPUT_CHPLCHECK: ${{ steps.chapel.outputs.chplcheck }}
+          OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
+          OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
+        run: bash tests/verify_installation.sh

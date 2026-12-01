@@ -7,8 +7,40 @@ mysudo() {
   fi
 }
 
+get_retry_count() {
+  local value=${SETUP_CHPL_RETRIES-2}
+  if [[ $value =~ ^0*([0-9]|10)$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    echo "Error: retries must be a whole number between 0 and 10" >&2
+    return 1
+  fi
+}
+
+retry() {
+  local attempt status delay=5 retries max_attempts
+  retries=$(get_retry_count) || return 1
+  max_attempts=$((retries + 1))
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+    if "$@"; then
+      return 0
+    else
+      status=$?
+    fi
+    if [ "$attempt" -eq "$max_attempts" ] || [ "$status" -eq 126 ] || [ "$status" -eq 127 ]; then
+      echo "Error: $1 failed after $attempt attempt(s) (exit code $status)" >&2
+      return "$status"
+    fi
+    echo "Warning: $1 failed (exit code $status); retrying in ${delay}s (attempt $((attempt + 1))/$max_attempts)" >&2
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
+}
+
 get_chapel_versions() {
-  git ls-remote --tags https://github.com/chapel-lang/chapel.git 2>/dev/null \
+  local tags
+  tags=$(git ls-remote --tags https://github.com/chapel-lang/chapel.git) || return $?
+  printf '%s\n' "$tags" \
     | grep -oE 'refs/tags/[0-9]+\.[0-9]+\.[0-9]+$' \
     | sed 's|refs/tags/||' \
     | sort -t. -k1,1n -k2,2n -k3,3n \
@@ -37,9 +69,8 @@ validate_args() {
 
   # Fetch all available versions from chapel-lang
   local all_versions
-  all_versions=$(get_chapel_versions)
-  if [ -z "$all_versions" ]; then
-    echo "Error: failed to fetch Chapel versions from chapel-lang"
+  if ! all_versions=$(retry get_chapel_versions) || [ -z "$all_versions" ]; then
+    echo "Error: failed to fetch Chapel versions from chapel-lang" >&2
     exit 1
   fi
 
@@ -165,11 +196,14 @@ package_install() {
   local pkg_file=$2
   case "$os_suffix" in
     fc*|el*)
-      mysudo dnf install -y $pkg_file || exit 1
+      retry mysudo dnf install -y "$pkg_file" || exit 1
       ;;
     debian*|ubuntu*)
-      mysudo apt-get update || exit 1
-      mysudo apt-get install -y $pkg_file || exit 1
+      retry mysudo apt-get -o APT::Update::Error-Mode=any update || exit 1
+      retry mysudo apt-get install -y "$pkg_file" || exit 1
+      ;;
+    darwin)
+      retry brew install "$pkg_file" || exit 1
       ;;
     *) echo "Error: unknown OS suffix: $os_suffix"; exit 1 ;;
   esac
@@ -180,34 +214,70 @@ install_chpl() {
   local chpl_comm=$2
   local chpl_backend=$3
 
-  validate_args $chpl_version $chpl_comm $chpl_backend
-  set_chpl_env_vars $chpl_version $chpl_comm $chpl_backend
-
+  get_retry_count >/dev/null || return 1
 
   OS_SUFFIX=$(determine_os)
 
-  # TODO: use brew
   if [ "$OS_SUFFIX" = "darwin" ]; then
-    echo "Error: prebuilt Chapel binaries not yet available for macOS"
-    exit 1
+    if [ "$chpl_version" != "latest" ]; then
+      echo "Error: macOS only supports the latest Chapel version" >&2
+      exit 1
+    fi
+    if [ "$chpl_comm" = "gasnet-udp" ] && [ "$chpl_backend" = "clang" ]; then
+      echo "Error: gasnet-udp with the clang backend is not supported on macOS" >&2
+      exit 1
+    fi
+    if ! command -v brew >/dev/null 2>&1; then
+      echo "Error: Homebrew is required to install Chapel on macOS" >&2
+      exit 1
+    fi
   fi
 
-  package_install $OS_SUFFIX curl
-
-
-  local pkg_suffix=$(determine_pkg_suffix $OS_SUFFIX)
-  local arch_suffix=$(determine_arch_suffix $OS_SUFFIX)
-  local package_name=chapel-$CHPL_REAL_VERSION-1.$OS_SUFFIX.$arch_suffix.$pkg_suffix
-  curl -L https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name -o $package_name
-  if [ $? -ne 0 ]; then
-    echo "Error: failed to download Chapel package"
-    exit 1
+  if ! command -v git >/dev/null 2>&1; then
+    package_install "$OS_SUFFIX" git
   fi
-  package_install $OS_SUFFIX ./$package_name
 
+  validate_args "$chpl_version" "$chpl_comm" "$chpl_backend"
 
-  set_github_env $chpl_version $chpl_comm $chpl_backend
-  set_github_output $chpl_version $chpl_comm $chpl_backend
+  if [ "$OS_SUFFIX" = "darwin" ]; then
+    package_install "$OS_SUFFIX" chapel
+
+    local brew_prefix installed_version
+    if ! brew_prefix=$(brew --prefix chapel) || [ -z "$brew_prefix" ]; then
+      echo "Error: failed to determine the Homebrew Chapel prefix" >&2
+      exit 1
+    fi
+    if ! installed_version=$("$brew_prefix/bin/chpl" --version); then
+      echo "Error: failed to run the Homebrew Chapel compiler" >&2
+      exit 1
+    fi
+    installed_version=${installed_version%%$'\n'*}
+    if [ "$installed_version" != "chpl version $CHPL_REAL_VERSION" ]; then
+      echo "Warning: Homebrew has $installed_version; expected Chapel $CHPL_REAL_VERSION" >&2
+    fi
+
+    export PATH="$brew_prefix/bin:$PATH"
+    echo "$brew_prefix/bin" >> "$GITHUB_PATH"
+    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend"
+  else
+    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend"
+
+    package_install "$OS_SUFFIX" curl
+
+    local pkg_suffix=$(determine_pkg_suffix "$OS_SUFFIX")
+    local arch_suffix=$(determine_arch_suffix "$OS_SUFFIX")
+    local package_name=chapel-$CHPL_REAL_VERSION-1.$OS_SUFFIX.$arch_suffix.$pkg_suffix
+    if ! retry curl --fail --location --connect-timeout 30 --max-time 300 \
+      "https://github.com/chapel-lang/chapel/releases/download/$CHPL_REAL_VERSION/$package_name" \
+      -o "$package_name"; then
+      echo "Error: failed to download Chapel package" >&2
+      exit 1
+    fi
+    package_install "$OS_SUFFIX" "./$package_name"
+  fi
+
+  set_github_env "$chpl_version" "$chpl_comm" "$chpl_backend"
+  set_github_output "$chpl_version" "$chpl_comm" "$chpl_backend"
 }
 
 set_chpl_env_vars() {
@@ -229,7 +299,7 @@ set_chpl_env_vars() {
   export $(cat $CHPL_ENV_VARS | xargs)
 }
 set_github_env() {
-  cat $CHPL_ENV_VARS >> $GITHUB_ENV 
+  cat $CHPL_ENV_VARS >> $GITHUB_ENV
 }
 set_github_output() {
   local chpl_version=$1

@@ -12,6 +12,64 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  test-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run installer tests
+        run: bash tests/install_chpl_test.sh
+
+  test-macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - comm: none
+            backend: llvm
+          - comm: none
+            backend: clang
+          - comm: gasnet-udp
+            backend: llvm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Chapel
+        id: chapel
+        uses: ./.
+        with:
+          version: latest
+          comm: ${{ matrix.comm }}
+          backend: ${{ matrix.backend }}
+      - name: Verify installation
+        env:
+          EXPECTED_COMM: ${{ matrix.comm }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          OUTPUT_CHPL: ${{ steps.chapel.outputs.chpl }}
+          OUTPUT_CHPLDOC: ${{ steps.chapel.outputs.chpldoc }}
+          OUTPUT_CHPLCHECK: ${{ steps.chapel.outputs.chplcheck }}
+          OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
+          OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
+        run: |
+          test "$OUTPUT_CHPL" = "$(command -v chpl)"
+          test "$OUTPUT_CHPLDOC" = "$(command -v chpldoc)"
+          test "$OUTPUT_CHPLCHECK" = "$(command -v chplcheck)"
+          test "$OUTPUT_MASON" = "$(command -v mason)"
+          test "$OUTPUT_CHPL_HOME" = "$(chpl --print-chpl-home)"
+          test "$CHPL_TARGET_COMPILER" = "$EXPECTED_BACKEND"
+          chpl --version
+          chpldoc --version
+          chplcheck --list-rules > /dev/null
+          mason --version
+          printf 'writeln(numLocales);\n' > "$RUNNER_TEMP/locales.chpl"
+          chpl "$RUNNER_TEMP/locales.chpl" -o "$RUNNER_TEMP/locales"
+          if [ "$EXPECTED_COMM" = gasnet-udp ]; then
+            test "$CHPL_COMM" = gasnet
+            test "$CHPL_COMM_SUBSTRATE" = udp
+            test "$(chplrun-udp "$RUNNER_TEMP/locales" -nl 2)" = 2
+          else
+            test "$CHPL_COMM" = none
+            test "$("$RUNNER_TEMP/locales")" = 1
+          fi
+
   test-full:
     strategy:
       matrix:
@@ -21,7 +79,7 @@ jobs:
         backend: [llvm, clang]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Chapel
         uses: ./.
         with:
@@ -46,7 +104,7 @@ jobs:
     container:
       image: ${{ matrix.container }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Chapel
         uses: ./.
         with:
@@ -59,16 +117,40 @@ jobs:
           chpl --version
           chpl --print-chpl-settings
           mason --version
+  versions-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.matrix.outputs.include }}
+    steps:
+      - id: matrix
+        shell: python
+        run: |
+          import json, os
+          versions = ["2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0"]
+          # minimum Chapel version supported on each OS
+          min_version = {
+              "ubuntu-24.04": "2.1.0",
+              "ubuntu-24.04-arm": "2.1.0",
+              "ubuntu-26.04": "2.9.0",
+              "ubuntu-26.04-arm": "2.9.0",
+          }
+          parse = lambda v: tuple(map(int, v.split(".")))
+          include = [
+              {"os": os_name, "version": v, "comm": "none", "backend": "llvm"}
+              for os_name, min_v in min_version.items()
+              for v in versions
+              if parse(v) >= parse(min_v)
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"include={json.dumps(include)}\n")
   test-versions:
+    needs: versions-matrix
     strategy:
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        version: [2.1.0, 2.2.0, 2.3.0, 2.4.0, 2.5.0, 2.6.0, 2.7.0, 2.8.0]
-        comm: [none]
-        backend: [llvm]
+        include: ${{ fromJSON(needs.versions-matrix.outputs.include) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Chapel
         uses: ./.
         with:

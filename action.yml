@@ -2,17 +2,21 @@ name: "Setup CHPL"
 description: "Setup Chapel environment"
 inputs:
   version:
-    description: "Chapel version to install (latest, nightly, or specific version)"
+    description: "Chapel version to install (latest or specific version; macOS supports latest only)"
     required: false
     default: "latest"
   comm:
-    description: "Communication layer to use (none, gasnet-udp, gasnet-smp)"
+    description: "Communication layer (none or gasnet-udp; on macOS, gasnet-udp requires llvm)"
     required: false
     default: "none"
   backend:
-    description: "Backend to use (llvm, gnu, or clang)"
+    description: "Backend to use (llvm or clang)"
     required: false
     default: "llvm"
+  retries:
+    description: "Number of retries after the first attempt (0-10)"
+    required: false
+    default: "2"
 outputs:
   chpl:
     description: "Chapel compiler"
@@ -36,6 +40,8 @@ runs:
     - name: "Run Install Script"
       id: outputs
       shell: bash
+      env:
+        SETUP_CHPL_RETRIES: ${{ inputs.retries }}
       run: |
         source $GITHUB_ACTION_PATH/install_chpl.sh
         install_chpl \

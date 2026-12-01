@@ -40,9 +40,10 @@ class UpdateChapelReleaseTest(unittest.TestCase):
             + packages(self.version, "debian14")
             + packages(self.version, "fc44")
             + packages(self.version, "fc45")
+            # Enterprise Linux packages are not tested in portability CI.
             + packages(self.version, "el10")
             # Single-architecture packages cannot run on both portability runners.
-            + packages(self.version, "el11", ["aarch64"])
+            + packages(self.version, "fc46", ["aarch64"])
         )
         updated = updater.update_ci(self.content, self.version, assets)
         after = table(updated)
@@ -53,7 +54,8 @@ class UpdateChapelReleaseTest(unittest.TestCase):
         self.assertEqual(after["debian:13"], self.before["debian:13"])
         self.assertEqual(after["debian:14"], (self.version, None))
         self.assertEqual(after["fedora:45"], (self.version, None))
-        self.assertNotIn("almalinux:11", after)
+        self.assertFalse(any(c.startswith(("almalinux:", "rockylinux/")) for c in after))
+        self.assertNotIn("fedora:46", after)
         self.assertEqual(updater.update_ci(updated, self.version, assets), updated)
 
     def test_older_patch_release_only_updates_versions(self):

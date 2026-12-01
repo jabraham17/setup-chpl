@@ -111,7 +111,6 @@ jobs:
               "fedora:42": ("2.5.0", "2.8.0"),
               "fedora:43": ("2.7.0", None),
               "fedora:44": ("2.9.0", None),
-              "almalinux:10": ("2.5.0", None),
           }
           parse = lambda v: tuple(map(int, v.split(".")))
           latest = max(versions, key=parse)

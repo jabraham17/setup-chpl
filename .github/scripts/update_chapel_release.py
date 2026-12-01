@@ -7,7 +7,7 @@ from pathlib import Path
 
 VERSIONS = re.compile(r"(?m)^[ \t]*versions = (\[[^\n]*\])$")
 CONTAINER_VERSIONS = re.compile(r"(?ms)^([ \t]*)container_versions = (\{.*?^[ \t]*\})$")
-DISTROS = {"fc": "fedora", "debian": "debian", "el": "almalinux"}
+DISTROS = {"fc": "fedora", "debian": "debian"}
 ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
 
 
@@ -18,7 +18,7 @@ def parse(version: str) -> tuple[int, ...]:
 def released_containers(version: str, assets: list[str]) -> set[str]:
     """Containers with packages for both portability runner architectures."""
     pattern = re.compile(
-        rf"chapel-{re.escape(version)}-1\.(fc|debian|el)([0-9]+)\."
+        rf"chapel-{re.escape(version)}-1\.(fc|debian)([0-9]+)\."
         r"(x86_64|aarch64|amd64|arm64)\.(?:rpm|deb)"
     )
     arches: dict[str, set[str]] = {}

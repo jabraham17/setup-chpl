@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Mock functions are called indirectly by the installer.
+# shellcheck disable=SC2329
 set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/install_chpl.sh"
@@ -9,8 +11,8 @@ test_dir=$(mktemp -d)
 test_brew_prefix="$test_dir/chapel prefix"
 mkdir -p "$test_brew_prefix/bin"
 cleanup() {
-  rm -f "$test_file" "$test_dir/chpl-env" "$test_dir/github-env" \
-    "$test_dir/github-path" "$test_dir/github-output" "$test_dir/brew.log" \
+  rm -f "$test_file" "$test_dir/chpl env" "$test_dir/github env" \
+    "$test_dir/github-path" "$test_dir/github output" "$test_dir/brew.log" \
     "$test_dir/inherited-env" "$test_dir/arch-error" \
     "$test_brew_prefix/bin/chpl" "$test_brew_prefix/bin/chpldoc" \
     "$test_brew_prefix/bin/chplcheck" "$test_brew_prefix/bin/mason"
@@ -133,6 +135,22 @@ test_invalid_retry_configuration() (
   fi
   [[ $error == *"Error: retries must be a whole number between 0 and 10"* ]]
   [ ! -s "$test_file" ]
+)
+
+test_environment_file_failure() (
+  mktemp() { return 1; }
+  if set_chpl_env_vars latest none llvm 2> "$test_file"; then
+    echo "Expected environment file creation to fail" >&2
+    exit 1
+  fi
+  grep -q "Error: failed to create Chapel environment file" "$test_file"
+
+  mktemp() { printf '%s\n' "$test_dir/missing/chpl-env"; }
+  if set_chpl_env_vars latest none llvm 2> "$test_file"; then
+    echo "Expected environment file write to fail" >&2
+    exit 1
+  fi
+  grep -q "Error: failed to write Chapel environment file" "$test_file"
 )
 
 test_os_detection() (
@@ -320,14 +338,23 @@ test_install() (
   fi
   [ "$(cat "$test_file")" = $'package:git\nvalidate\npackage:curl' ]
   [ "$(cat "$test_dir/arch-error")" = "Error: unsupported architecture" ]
+
+  set_chpl_env_vars() { echo "environment failure" >&2; return 1; }
+  : > "$test_file"
+  if (install_chpl latest none clang) 2> "$test_dir/arch-error"; then
+    echo "Expected environment setup failure" >&2
+    exit 1
+  fi
+  [ "$(cat "$test_file")" = $'package:git\nvalidate' ]
+  [ "$(cat "$test_dir/arch-error")" = "environment failure" ]
 )
 
 test_macos_install() (
   local original_path=$PATH config comm backend expected_env expected_output
   local brew_available=1 git_available=1 brew_status=0 prefix_status=0
-  export GITHUB_ENV="$test_dir/github-env"
+  export GITHUB_ENV="$test_dir/github env"
   export GITHUB_PATH="$test_dir/github-path"
-  export GITHUB_OUTPUT="$test_dir/github-output"
+  export GITHUB_OUTPUT="$test_dir/github output"
   export FAKE_CHPL_VERSION=2.8.0
   export FAKE_CHPL_HOME="$test_brew_prefix/libexec"
   export FAKE_CHPL_ENV_LOG="$test_dir/inherited-env"
@@ -350,7 +377,7 @@ EOF
 
   determine_os() { echo darwin; }
   get_chapel_versions() { printf '2.7.0\n2.8.0\n'; }
-  mktemp() { printf '%s\n' "$test_dir/chpl-env"; }
+  mktemp() { printf '%s\n' "$test_dir/chpl env"; }
   sleep() { :; }
   command() {
     if [ "$1" = "-v" ] && [ "$2" = "brew" ]; then
@@ -382,7 +409,7 @@ EOF
     backend=${config#*:}
     export PATH="$original_path"
     export CHPL_COMM=existing-comm CHPL_COMM_SUBSTRATE=existing-substrate CHPL_TARGET_COMPILER=existing-compiler
-    : > "$test_dir/chpl-env"
+    : > "$test_dir/chpl env"
     : > "$GITHUB_ENV"
     : > "$GITHUB_PATH"
     : > "$GITHUB_OUTPUT"
@@ -410,7 +437,7 @@ EOF
   done
 
   git_available=0
-  : > "$test_dir/chpl-env"
+  : > "$test_dir/chpl env"
   : > "$test_dir/brew.log"
   install_chpl latest none llvm
   [ "$(cat "$test_dir/brew.log")" = $'install git\ninstall chapel\n--prefix chapel' ]
@@ -443,7 +470,7 @@ EOF
   : > "$GITHUB_ENV"
   : > "$GITHUB_PATH"
   : > "$GITHUB_OUTPUT"
-  : > "$test_dir/chpl-env"
+  : > "$test_dir/chpl env"
   FAKE_CHPL_VERSION=2.7.0
   install_chpl latest none llvm > "$test_file" 2>&1
   grep -q "Warning: Homebrew has chpl version 2.7.0; expected Chapel 2.8.0" "$test_file"
@@ -483,6 +510,7 @@ test_retry_success
 test_retry_failure
 test_retry_configuration
 test_invalid_retry_configuration
+test_environment_file_failure
 test_os_detection
 test_errors_on_stderr
 test_version_lookup

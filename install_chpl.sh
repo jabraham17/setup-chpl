@@ -76,7 +76,11 @@ validate_args() {
 
   case "$chpl_version" in
     latest)
-      export CHPL_REAL_VERSION=$(echo "$all_versions" | tail -1)
+      CHPL_REAL_VERSION=$(echo "$all_versions" | tail -1) || {
+        echo "Error: failed to select the latest Chapel version" >&2
+        return 1
+      }
+      export CHPL_REAL_VERSION
       ;;
     nightly)
       echo "Error: nightly builds not yet implemented" >&2
@@ -165,6 +169,7 @@ determine_os() {
   if [[ "$OSTYPE" == "darwin"* ]]; then
     echo "darwin"
   elif [ -f /etc/os-release ]; then
+    # shellcheck source=/dev/null
     . /etc/os-release
     os_suffix_from_release "${ID-}" "${VERSION_ID-}"
   else
@@ -271,9 +276,9 @@ install_chpl() {
 
     export PATH="$brew_prefix/bin:$PATH"
     echo "$brew_prefix/bin" >> "$GITHUB_PATH"
-    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend"
+    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend" || return 1
   else
-    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend"
+    set_chpl_env_vars "$chpl_version" "$chpl_comm" "$chpl_backend" || return 1
 
     package_install "$OS_SUFFIX" curl
 
@@ -298,30 +303,41 @@ set_chpl_env_vars() {
   local chpl_version=$1
   local chpl_comm=$2
   local chpl_backend=$3
+  local -a env_vars
 
-  export CHPL_ENV_VARS=$(mktemp)
+  CHPL_ENV_VARS=$(mktemp) || {
+    echo "Error: failed to create Chapel environment file" >&2
+    return 1
+  }
+  export CHPL_ENV_VARS
 
   if [ "$chpl_comm" = "none" ]; then
-    echo "CHPL_COMM=none" >> $CHPL_ENV_VARS
+    export CHPL_COMM=none
+    env_vars=("CHPL_COMM=$CHPL_COMM")
   else
     local comm_substrate=${chpl_comm#gasnet-}
-    echo "CHPL_COMM=gasnet" >> $CHPL_ENV_VARS
-    echo "CHPL_COMM_SUBSTRATE=$comm_substrate" >> $CHPL_ENV_VARS
+    export CHPL_COMM=gasnet CHPL_COMM_SUBSTRATE=$comm_substrate
+    env_vars=("CHPL_COMM=$CHPL_COMM" "CHPL_COMM_SUBSTRATE=$CHPL_COMM_SUBSTRATE")
   fi
-  echo "CHPL_TARGET_COMPILER=$chpl_backend" >> $CHPL_ENV_VARS
-
-  export $(cat $CHPL_ENV_VARS | xargs)
+  export CHPL_TARGET_COMPILER=$chpl_backend
+  env_vars+=("CHPL_TARGET_COMPILER=$CHPL_TARGET_COMPILER")
+  printf '%s\n' "${env_vars[@]}" >> "$CHPL_ENV_VARS" || {
+    echo "Error: failed to write Chapel environment file" >&2
+    return 1
+  }
 }
 set_github_env() {
-  cat $CHPL_ENV_VARS >> $GITHUB_ENV
+  cat "$CHPL_ENV_VARS" >> "$GITHUB_ENV"
 }
 set_github_output() {
   local chpl_version=$1
   local chpl_comm=$2
   local chpl_backend=$3
-  echo "chpl=$(which chpl)" >> $GITHUB_OUTPUT
-  echo "chpldoc=$(which chpldoc)" >> $GITHUB_OUTPUT
-  echo "chplcheck=$(which chplcheck)" >> $GITHUB_OUTPUT
-  echo "mason=$(which mason)" >> $GITHUB_OUTPUT
-  echo "chpl_home=$(chpl --print-chpl-home)" >> $GITHUB_OUTPUT
+  {
+    echo "chpl=$(which chpl)"
+    echo "chpldoc=$(which chpldoc)"
+    echo "chplcheck=$(which chplcheck)"
+    echo "mason=$(which mason)"
+    echo "chpl_home=$(chpl --print-chpl-home)"
+  } >> "$GITHUB_OUTPUT"
 }

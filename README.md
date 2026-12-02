@@ -6,7 +6,7 @@ A GitHub Action to install the Chapel programming language for all your CI needs
 
 ```yaml
 - name: Install Chapel
-  uses: jabraham17/setup-chpl@v1
+  uses: jabraham17/setup-chpl@v2
   with:
     version: latest
     retries: 4

@@ -29,7 +29,7 @@ job:
     steps:
       - uses: actions/checkout@v4
       - name: Install Chapel
-        uses: jabraham17/setup-chpl@v1
+        uses: jabraham17/setup-chpl@v2
         with:
           version: ${{ matrix.version }}
           comm: ${{ matrix.comm }}

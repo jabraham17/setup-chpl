@@ -11,6 +11,24 @@ assert spec is not None and spec.loader is not None
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
 
+MOCK_CI = """\
+name: Mock CI
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: python
+        run: |
+          versions = ["2.1.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0", "2.10.0"]
+          container_versions = {
+              "debian:12": ("2.1.0", None),
+              "debian:13": ("2.6.0", None),
+              "fedora:42": ("2.5.0", "2.8.0"),
+              "fedora:43": ("2.7.0", None),
+              "fedora:44": ("2.9.0", None),
+          }
+"""
+
 
 def packages(version, suffix, arches=("x86_64", "aarch64")):
     if suffix.startswith("debian"):
@@ -29,9 +47,9 @@ def versions(content):
 
 class UpdateChapelReleaseTest(unittest.TestCase):
     def setUp(self):
-        self.content = (ROOT / ".github/workflows/CI.yml").read_text()
+        self.content = MOCK_CI
         self.before = table(self.content)
-        self.previous = max(versions(self.content), key=updater.parse)
+        self.previous = "2.10.0"
         self.version = "99.0.0"
 
     def test_retires_dropped_containers_and_adds_new_ones(self):

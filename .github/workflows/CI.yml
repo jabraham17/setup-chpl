@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test-installer:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7
       - name: Run installer tests
@@ -89,7 +89,7 @@ jobs:
         run: bash tests/verify_installation.sh
 
   matrix:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     outputs:
       versions: ${{ steps.matrix.outputs.versions }}
       portability: ${{ steps.matrix.outputs.portability }}
@@ -168,6 +168,7 @@ jobs:
           OUTPUT_MASON: ${{ steps.chapel.outputs.mason }}
           OUTPUT_CHPL_HOME: ${{ steps.chapel.outputs.chpl_home }}
         run: bash tests/verify_installation.sh
+
   test-versions:
     needs: matrix
     strategy:

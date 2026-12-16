@@ -93,7 +93,7 @@ jobs:
         shell: python
         run: |
           import json, os
-          versions = ["2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0", "2.10.0"]
+          versions = ["2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.7.0", "2.8.0", "2.9.0", "2.10.0", "2.11.0"]
           # minimum Chapel version supported on each OS
           min_version = {
               "ubuntu-24.04": "2.1.0",
@@ -109,8 +109,9 @@ jobs:
               "debian:13": ("2.6.0", None),
               "fedora:41": ("2.3.0", "2.6.0"),
               "fedora:42": ("2.5.0", "2.8.0"),
-              "fedora:43": ("2.7.0", None),
+              "fedora:43": ("2.7.0", "2.10.0"),
               "fedora:44": ("2.9.0", None),
+              "fedora:45": ("2.11.0", None),
           }
           parse = lambda v: tuple(map(int, v.split(".")))
           latest = max(versions, key=parse)
